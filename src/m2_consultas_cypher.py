@@ -19,7 +19,7 @@ def detectar_ciclos(driver, min_monto=1.0, min_saltos=3, max_saltos=6):
     # Consulta Cypher (f-string para poder meter los saltos dentro)
     query = f"""
     MATCH p = (a:Wallet)-[:TRANSFIERE*{min_saltos}..{max_saltos}]->(a)
-    WHERE all(r IN relationships(p) WHERE r.monto_btc >= $min_monto)
+    WHERE all(r IN relationships(p) WHERE r.monto_btc > $min_monto)
       AND all(n IN nodes(p)[1..] WHERE single(m IN nodes(p)[1..] WHERE m = n))
       AND all(n IN nodes(p) WHERE a.id <= n.id)
     RETURN a.id AS origen,
@@ -29,10 +29,22 @@ def detectar_ciclos(driver, min_monto=1.0, min_saltos=3, max_saltos=6):
     ORDER BY volumen_total DESC
     """
 
-    # Abre una sesión con Neo4j y la cierra sola al terminar
-    with driver.session() as session:
-        result = session.run(query, min_monto=min_monto)
-        return [record.data() for record in result]
+    # Lanza la consulta y guarda las filas en "records"
+    records, _, _ = driver.execute_query(query, min_monto=min_monto, database_="neo4j")
+    # Devuelve la lista
+    return records
+
+# Muestra los ciclos por pantalla de forma legible (la función de arriba solo devuelve datos)
+def mostrar_ciclos(ciclos):
+    # Recorre cada ciclo encontrado
+    for c in ciclos:
+        print(f"Origen: {c['origen']}")
+        print(f"Saltos: {c['saltos']}")
+        # Une las carteras con flechas: A -> B -> C
+        print(f"Ruta: {' -> '.join(c['ruta'])}")
+        print(f"Volumen total: {c['volumen_total']} BTC")
+        # Línea en blanco para separar ciclos
+        print()
 
 # ------------------------------------------------------------------
 
@@ -41,45 +53,44 @@ def detectar_ciclos(driver, min_monto=1.0, min_saltos=3, max_saltos=6):
 def detectar_smurfing(driver, min_mulas=5):
     # La consulta en lenguaje Cypher
     query = """
-    // Busca caminos de 2 saltos: origen "o" -> mula "m" -> destino "d"
     MATCH (o:Wallet)-[:TRANSFIERE]->(m:Wallet)-[:TRANSFIERE]->(d:Wallet)
-
-    // Descarta casos raros: el origen y el destino deben ser distintos, y la mula no puede ser ni uno ni otro
     WHERE o <> d AND m <> o AND m <> d
-
-    // Agrupa por pareja (origen, destino) y guarda la lista de mulas distintas que hay entre ellos
     WITH o, d, collect(DISTINCT m.id) AS mulas
 
-    // Nos quedamos solo con las parejas que tengan al menos min_mulas mulas
     WHERE size(mulas) >= $min_mulas
-
-    // Devolvemos: el origen, el destino, cuántas mulas hay y cuáles son
     RETURN o.id AS origen,
            d.id AS destino,
            size(mulas) AS num_mulas,
            mulas
 
-    // Primero las parejas con más mulas
     ORDER BY num_mulas DESC
     """
 
-    # Abre una sesión con Neo4j
-    with driver.session() as session:
-        # Lanza la consulta pasándole el mínimo de mulas
-        result = session.run(query, min_mulas=min_mulas)
-        # Convierte cada fila en un diccionario y devuelve la lista completa
-        return [record.data() for record in result]
+    # Lanza la consulta y guarda las filas en "records"
+    records, _, _ = driver.execute_query(query, min_mulas=min_mulas, database_="neo4j")
+    # Devuelve la lista
+    return records
 
+# Muestra los casos de smurfing por pantalla de forma legible
+def mostrar_smurfing(casos):
+    # Recorre cada caso encontrado
+    for s in casos:
+        print(f"Origen: {s['origen']}")
+        print(f"Destino: {s['destino']}")
+        print(f"Número de mulas: {s['num_mulas']}")
+        print(f"Mulas: {', '.join(s['mulas'])}")
+        # Línea en blanco para separar casos
+        print()
 
 if __name__ == "__main__":
-    # Se conecta a Neo4j (y se desconecta solo al terminar)
+    # Se conecta a Neo4j (y se desconecta solo al terminar el bloque "with")
     with GraphDatabase.driver(URI, auth=AUTH) as driver:
-        print("--- 2.1 Ciclos ---")
-        # Recorre cada ciclo encontrado e imprime
-        for ciclo in detectar_ciclos(driver):
-            print(ciclo)
+        # Comprueba que la conexión funciona; si falla, para aquí con el error
+        driver.verify_connectivity()
+        print("Conexión exitosa a Neo4j\n")
+
+        print("--- 2.1 Ciclos de lavado ---")
+        mostrar_ciclos(detectar_ciclos(driver))
 
         print("--- 2.2 Smurfing ---")
-        # Recorre cada patrón de smurfing encontrado e imprime
-        for smurf in detectar_smurfing(driver):
-            print(smurf)
+        mostrar_smurfing(detectar_smurfing(driver))
