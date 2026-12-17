@@ -11,18 +11,8 @@ load_dotenv()
 URI = os.getenv("URI")
 AUTH = (os.getenv("NEO4J_USER"), os.getenv("NEO4J_PASSWORD"))
 
-# Crear la instancia del driver
-driver = GraphDatabase.driver(URI, auth=AUTH)
-
-# Verificar que la conexión funciona correctamente
-try:
-    driver.verify_connectivity()
-    print("Conexión exitosa a Neo4j")
-except Exception as e:
-    print(f"Error al conectar: {e}")
-
 # Vacia la base de datos
-def limpiar_bd():
+def limpiar_bd(driver):
     driver.execute_query(
         "MATCH (n) DETACH DELETE n",
         database_="neo4j"
@@ -30,16 +20,18 @@ def limpiar_bd():
     print("Base de datos limpiada correctamente.")
 
 # Restricciones e índices
-restricciones = [
-    "CREATE CONSTRAINT wallet_unico IF NOT EXISTS FOR (w:Wallet) REQUIRE w.id IS UNIQUE",
-    "CREATE CONSTRAINT exchange_unico IF NOT EXISTS FOR (e:Exchange) REQUIRE e.id IS UNIQUE",
-    "CREATE INDEX transferencia_timestamp IF NOT EXISTS FOR ()-[r:TRANSFIERE]-() ON (r.timestamp)"
-]
+def crear_restricciones(driver):
 
-for query in restricciones:
-    driver.execute_query(query, database_="neo4j")
+    restricciones = [
+        "CREATE CONSTRAINT wallet_unico IF NOT EXISTS FOR (w:Wallet) REQUIRE w.id IS UNIQUE",
+        "CREATE CONSTRAINT exchange_unico IF NOT EXISTS FOR (e:Exchange) REQUIRE e.id IS UNIQUE",
+        "CREATE INDEX transferencia_timestamp IF NOT EXISTS FOR ()-[r:TRANSFIERE]-() ON (r.timestamp)"
+    ]
 
-print("Restricciones e índices creados correctamente.")
+    for query in restricciones:
+        driver.execute_query(query, database_="neo4j")
+
+    print("Restricciones e índices creados correctamente.")
 
 # Lee el archivo de nodos_carteras
 def leer_carteras():
@@ -66,7 +58,7 @@ def limpiar_carteras(df):
     return df
 
 # Inserta los datos de nodos_carteras en la db
-def insertar_carteras(df, tam_lote=500):
+def insertar_carteras(driver, df, tam_lote=500):
 
     for tipo in ["Wallet", "Exchange"]:
 
@@ -108,7 +100,7 @@ def leer_transacciones():
     return transacciones
 
 # Inserta los datos de bloques_transacciones en la db
-def insertar_transacciones(transacciones, tam_lote=1000):
+def insertar_transacciones(driver, transacciones, tam_lote=1000):
 
     query = """
     UNWIND $lote AS fila
@@ -136,12 +128,20 @@ def insertar_transacciones(transacciones, tam_lote=1000):
 
     print(f"Transacciones procesadas: {len(transacciones)}")
 
-# Ejecuto las funciones y cierro el driver al final  
-df = leer_carteras()
-df = limpiar_carteras(df)
-insertar_carteras(df)
+if __name__ == "__main__":
 
-transacciones = leer_transacciones()
-insertar_transacciones(transacciones)
+    with GraphDatabase.driver(URI, auth=AUTH) as driver:
 
-driver.close()
+        driver.verify_connectivity()
+        print("Conexión exitosa a Neo4j")
+
+        limpiar_bd(driver)
+
+        crear_restricciones(driver)
+
+        df = leer_carteras()
+        df = limpiar_carteras(df)
+        insertar_carteras(driver, df)
+
+        transacciones = leer_transacciones()
+        insertar_transacciones(driver, transacciones)
