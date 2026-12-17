@@ -1,3 +1,4 @@
-pandas
-networkx
-neo4j
+pandas==2.3.3
+networkx==3.5
+neo4j==5.28.8
+python-dotenv==1.2.4
